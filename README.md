@@ -4,7 +4,7 @@
 
 Positive PR affirmations. Right-click in a text box on a github.com pull request page, choose "PRaise", and a short, friendly, humorous Message is inserted at the cursor. The comment is never submitted.
 
-Messages come from [Pollinations](https://text.pollinations.ai) with a 3 second timeout. On any failure a Fallback message from a built-in list is used instead. The prompt is static and never contains PR or code content (see `docs/adr/0001-*`). Terms are defined in `GLOSSARY.md`.
+Messages come from [Pollinations](https://text.pollinations.ai) with a 10 second timeout. On any failure a Fallback message from a built-in list is used instead. The prompt is static and never contains PR or code content (see `docs/adr/0001-*`). Terms are defined in `GLOSSARY.md`.
 
 ## Install from a release
 
