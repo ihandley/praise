@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "vitest run --exclude '**/*.live.test.js'",
+    "test:live": "vitest run live"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
   }
 }

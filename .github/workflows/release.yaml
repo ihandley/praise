@@ -39,6 +39,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm ci
       - run: npm test
       - id: pack
         run: echo "zip=$(scripts/package.sh)" >> "$GITHUB_OUTPUT"
