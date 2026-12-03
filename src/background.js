@@ -1,7 +1,7 @@
 import { generateMessage } from './generate.js';
 
 const MENU_ID = 'praise-insert';
-const TIMEOUT_MS = 3000;
+const TIMEOUT_MS = 10000;
 let inFlight = false;
 
 chrome.runtime.onInstalled.addListener(() => {
