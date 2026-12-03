@@ -21,20 +21,10 @@ Chrome will show a developer-mode warning and will not auto-update; install each
 
 ## Test
 
-    npm test
+    npm test          # unit tests, no network
+    npm run test:live # calls the real Pollinations endpoint
 
-Uses Node's built-in test runner; no dependencies.
-
-## Manual checklist
-
-- [ ] Right-click in a PR comment box: "PRaise" appears.
-- [ ] Right-click on a non-PR github.com page: it does not appear.
-- [ ] Right-click on a non-editable area of a PR page: it does not appear.
-- [ ] Clicking inserts a Message at the cursor; a selection is replaced.
-- [ ] Undo (Cmd+Z) removes the inserted text.
-- [ ] Clicking twice quickly inserts only one Message.
-- [ ] With the network off, a Fallback message is inserted.
-- [ ] The comment is not submitted.
+The live test is limited to one request at a time because the free Pollinations tier allows one reply every 45 seconds per IP.
 
 ## Cut a release
 
