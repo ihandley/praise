@@ -39,8 +39,9 @@ async function horde({ fetch, signal }) {
 const PROVIDERS = { pollinations, horde };
 
 /**
- * Generate a Message, trying each provider in `providers` order and using a
- * Fallback message if none returns a usable reply.
+ * Generate a Message, trying each provider in `providers` order. If none
+ * returns a usable reply, resolves to a placeholder (see `isPlaceholder`) and
+ * calls `warn` once with why each provider failed.
  *
  * `timeoutMs` is one deadline shared by all providers, so the worst case stays
  * `timeoutMs` however many providers are listed. A provider that fails fast
@@ -48,32 +49,56 @@ const PROVIDERS = { pollinations, horde };
  *
  * @param {object} options
  * @param {string[]} [options.providers] Provider names in priority order:
- *   'pollinations' and/or 'horde'. An empty list always returns a Fallback.
+ *   'pollinations' and/or 'horde'. An empty list always yields the placeholder.
+ * @param {(message: string) => void} [options.warn] Receives the failure report.
  */
-export async function generateMessage({ fetch, random, timeoutMs, providers = ['pollinations'] }) {
+export async function generateMessage({
+  fetch,
+  random,
+  timeoutMs,
+  providers = ['pollinations'],
+  warn = () => {},
+}) {
   const unknown = providers.filter((name) => !Object.hasOwn(PROVIDERS, name));
   if (unknown.length > 0) throw new Error(`Unknown provider: ${unknown.join(', ')}`);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const failures = [];
   try {
     for (const name of providers) {
-      if (controller.signal.aborted) break;
+      if (controller.signal.aborted) {
+        failures.push(`${name}: not tried, timed out`);
+        continue;
+      }
       try {
         const text = clean(await PROVIDERS[name]({ fetch, random, signal: controller.signal }));
         if (isUsable(text)) return text;
-      } catch {
-        // Fall through to the next provider.
+        failures.push(`${name}: unusable reply ${JSON.stringify(text.slice(0, 60))}`);
+      } catch (err) {
+        failures.push(`${name}: ${err.message}`);
       }
     }
-    return pickFallback(random);
+    warn(`PRaise: no usable message (${failures.join('; ') || 'no providers configured'}), inserting a placeholder.`);
+    return placeholder(random);
   } finally {
     clearTimeout(timer);
   }
 }
 
+const PLACEHOLDER_PREFIX = 'Generic approval message No.';
+
+/** True when `text` is the placeholder returned because generation failed. */
+export function isPlaceholder(text) {
+  return text.startsWith(PLACEHOLDER_PREFIX);
+}
+
+function placeholder(random) {
+  return PLACEHOLDER_PREFIX + Math.floor(random() * 1000);
+}
+
 function isUsable(text) {
-  return text && text.length <= MAX_LENGTH && !text.startsWith('{');
+  return text.length > 0 && text.length <= MAX_LENGTH && !text.startsWith('{');
 }
 
 function clean(text) {
@@ -82,8 +107,4 @@ function clean(text) {
     .replace(/^["'\u201c\u2018]+|["'\u201d\u2019]+$/g, '')
     .trim()
     .replace(/[\u2013\u2014]/g, '-');
-}
-
-function pickFallback(random) {
-  return 'Generic approval message No.' + Math.floor(random() * 1000);
 }

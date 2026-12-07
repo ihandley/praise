@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { generateMessage, FALLBACK_MESSAGES } from '../src/generate.js';
+import { generateMessage, isPlaceholder } from '../src/generate.js';
 
 const reply = (body, status = 200) => async () => ({
   ok: status >= 200 && status < 300,
@@ -28,23 +28,23 @@ test('replaces en and em dashes with a plain dash', async () => {
 
 test('falls back when the reply is longer than 120 characters', async () => {
   const msg = await generateMessage({ fetch: reply('a'.repeat(121)), random: () => 0, timeoutMs: 100 });
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('falls back on an error JSON body', async () => {
   const body = '{"status":503,"success":false,"error":{"code":"SERVICE_UNAVAILABLE"}}';
   const msg = await generateMessage({ fetch: reply(body), random: () => 0, timeoutMs: 100 });
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('falls back on a non-2xx status', async () => {
   const msg = await generateMessage({ fetch: reply('Nice job', 503), random: () => 0, timeoutMs: 100 });
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('falls back on an empty reply', async () => {
   const msg = await generateMessage({ fetch: reply('   '), random: () => 0, timeoutMs: 100 });
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('falls back when fetch rejects', async () => {
@@ -53,7 +53,7 @@ test('falls back when fetch rejects', async () => {
     random: () => 0,
     timeoutMs: 100,
   });
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('falls back when the request exceeds the timeout', async () => {
@@ -62,7 +62,7 @@ test('falls back when the request exceeds the timeout', async () => {
   });
   const started = Date.now();
   const msg = await generateMessage({ fetch: hang, random: () => 0, timeoutMs: 30 });
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
   assert.ok(Date.now() - started < 1000);
 });
 
@@ -85,16 +85,17 @@ test('requests the Pollinations text endpoint', async () => {
   assert.equal(new URL(seen).host, 'text.pollinations.ai');
 });
 
-test('fallback choice follows random', async () => {
+test('the placeholder number follows random', async () => {
   const fail = async () => { throw new Error('x'); };
   const first = await generateMessage({ fetch: fail, random: () => 0, timeoutMs: 100 });
   const last = await generateMessage({ fetch: fail, random: () => 0.999, timeoutMs: 100 });
-  assert.equal(first, FALLBACK_MESSAGES[0]);
-  assert.equal(last, FALLBACK_MESSAGES[FALLBACK_MESSAGES.length - 1]);
+  assert.equal(first, 'Generic approval message No.0');
+  assert.equal(last, 'Generic approval message No.999');
 });
 
-test('no fallback message contains an en or em dash', () => {
-  for (const m of FALLBACK_MESSAGES) assert.doesNotMatch(m, /[\u2013\u2014]/);
+test('a generated message is not mistaken for the placeholder', async () => {
+  const msg = await generateMessage({ fetch: reply('Ship it.'), random: () => 0, timeoutMs: 100 });
+  assert.equal(isPlaceholder(msg), false);
 });
 
 test('strips quotes wrapped around the reply', async () => {
@@ -143,7 +144,7 @@ test('defaults to Pollinations only', async () => {
   });
   const msg = await generateMessage(options({ fetch }));
   assert.deepEqual(calls, [POLLINATIONS]);
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('uses Horde alone when it is the only provider', async () => {
@@ -217,19 +218,19 @@ test('falls back when every provider fails', async () => {
   });
   const msg = await generateMessage(options({ fetch, providers: ['pollinations', 'horde'] }));
   assert.deepEqual(calls, [POLLINATIONS, HORDE]);
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('treats a Horde reply with no text as a failure', async () => {
   const { fetch } = router({ [HORDE]: hordeReply('') });
   const msg = await generateMessage(options({ fetch, providers: ['horde'] }));
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('treats a Horde reply that is not JSON as a failure', async () => {
   const { fetch } = router({ [HORDE]: reply('<html>bad gateway</html>') });
   const msg = await generateMessage(options({ fetch, providers: ['horde'] }));
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('cleans Horde replies the same way as Pollinations replies', async () => {
@@ -238,11 +239,11 @@ test('cleans Horde replies the same way as Pollinations replies', async () => {
   assert.equal(msg, 'Nice work - clean');
 });
 
-test('an empty provider list always returns a Fallback without calling fetch', async () => {
+test('an empty provider list always returns the placeholder without calling fetch', async () => {
   const { fetch, calls } = router({});
   const msg = await generateMessage(options({ fetch, providers: [] }));
   assert.deepEqual(calls, []);
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
 });
 
 test('throws on an unknown provider name', async () => {
@@ -261,6 +262,59 @@ test('all providers share one timeout', async () => {
   const started = Date.now();
   const msg = await generateMessage(options({ fetch, timeoutMs: 30, providers: ['pollinations', 'horde'] }));
   assert.deepEqual(calls, [POLLINATIONS]);
-  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(isPlaceholder(msg));
   assert.ok(Date.now() - started < 1000);
+});
+
+// Failure warnings
+
+test('warns once with why each provider failed before using the placeholder', async () => {
+  const warnings = [];
+  const { fetch } = router({
+    [POLLINATIONS]: reply('Free limit reached', 402),
+    [HORDE]: hordeReply('a'.repeat(121)),
+  });
+  const msg = await generateMessage(
+    options({ fetch, providers: ['pollinations', 'horde'], warn: (m) => warnings.push(m) }),
+  );
+  assert.ok(isPlaceholder(msg));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /pollinations: pollinations responded 402/);
+  assert.match(warnings[0], /horde: unusable reply/);
+});
+
+test('warns when a provider rejects', async () => {
+  const warnings = [];
+  const { fetch } = router({ [HORDE]: async () => { throw new Error('offline'); } });
+  await generateMessage(options({ fetch, providers: ['horde'], warn: (m) => warnings.push(m) }));
+  assert.match(warnings[0], /horde: offline/);
+});
+
+test('warns about a provider that was never tried because time ran out', async () => {
+  const warnings = [];
+  const hang = (url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+  await generateMessage(
+    options({ fetch: hang, timeoutMs: 30, providers: ['pollinations', 'horde'], warn: (m) => warnings.push(m) }),
+  );
+  assert.match(warnings[0], /pollinations: aborted/);
+  assert.match(warnings[0], /horde: not tried, timed out/);
+});
+
+test('warns when no providers are configured', async () => {
+  const warnings = [];
+  await generateMessage(options({ fetch: reply('x'), providers: [], warn: (m) => warnings.push(m) }));
+  assert.match(warnings[0], /no providers configured/);
+});
+
+test('does not warn when a provider succeeds', async () => {
+  const warnings = [];
+  const { fetch } = router({
+    [POLLINATIONS]: reply('Fine work'),
+  });
+  await generateMessage(
+    options({ fetch, providers: ['pollinations'], warn: (m) => warnings.push(m) }),
+  );
+  assert.deepEqual(warnings, []);
 });

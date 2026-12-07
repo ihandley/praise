@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { generateMessage, FALLBACK_MESSAGES } from '../src/generate.js';
+import { generateMessage, isPlaceholder } from '../src/generate.js';
 
 // Hits the real endpoints. Excluded from `npm test`; run it with
 // `npm run test:live` or the play button. Each provider gets ONE request:
@@ -8,7 +8,7 @@ import { generateMessage, FALLBACK_MESSAGES } from '../src/generate.js';
 // after that, so re-running within 45 seconds fails the Pollinations test.
 
 for (const provider of ['pollinations', 'horde']) {
-  test(`live: ${provider} returns a generated message, not a fallback`, { timeout: 40_000 }, async () => {
+  test(`live: ${provider} returns a generated message, not the placeholder`, { timeout: 40_000 }, async () => {
     let seen;
     const started = Date.now();
     const recordingFetch = async (url, init) => {
@@ -26,8 +26,8 @@ for (const provider of ['pollinations', 'horde']) {
 
     console.log(`${provider} reply: ${JSON.stringify(seen)}`);
     assert.ok(
-      !msg.startsWith('Generic approval message No.'),
-      `got a fallback message. ${provider} replied: ${JSON.stringify(seen)}`,
+      !isPlaceholder(msg),
+      `got the placeholder. ${provider} replied: ${JSON.stringify(seen)}`,
     );
   });
 }
