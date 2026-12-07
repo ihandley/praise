@@ -1,6 +1,6 @@
 # Third-party text generation with a local fallback
 
-Status: accepted
+Status: accepted. Partly superseded by 0002 (multiple providers, a 10 second timeout, and no built-in Fallback list).
 
 ## Context
 

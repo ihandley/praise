@@ -4,7 +4,11 @@
 
 Positive PR affirmations. Right-click in a text box on a github.com pull request page, choose "PRaise", and a short, friendly, humorous Message is inserted at the cursor. The comment is never submitted.
 
-Messages come from [Pollinations](https://text.pollinations.ai) with a 10 second timeout. On any failure a Fallback message from a built-in list is used instead. The prompt is static and never contains PR or code content (see `docs/adr/0001-*`). Terms are defined in `GLOSSARY.md`.
+Messages come from [AI Horde](https://aihorde.net). The code can also use [Pollinations](https://text.pollinations.ai), which is switched off for now. Providers are tried in the order set by `PROVIDER_ORDER` in `src/background.js` (currently `['horde']`) and share one 10 second timeout. Edit the list and reload the extension to change it. It takes `'pollinations'` and `'horde'`, for example `['horde', 'pollinations']`. Pollinations' free tier allows one reply per IP every 45 seconds, and Horde has no fixed rate limit.
+
+If no provider returns a usable reply, PRaise inserts a Placeholder message (`Generic approval message No.<n>`) and logs why each provider failed with `console.warn`. To see it, open `chrome://extensions`, click "service worker" on the PRaise card and look at the Console. There is no list of canned Messages.
+
+The prompt is static and never contains PR or code content (see `docs/adr/`). Terms are defined in `GLOSSARY.md`.
 
 ## Install from a release
 
@@ -22,9 +26,9 @@ Chrome will show a developer-mode warning and will not auto-update; install each
 ## Test
 
     npm test          # unit tests, no network
-    npm run test:live # calls the real Pollinations endpoint
+    npm run test:live # calls the real Pollinations and Horde endpoints, one request each
 
-The live test is limited to one request at a time because the free Pollinations tier allows one reply every 45 seconds per IP.
+Running the live tests again within 45 seconds fails the Pollinations one, because of the free-tier limit above.
 
 ## Cut a release
 
