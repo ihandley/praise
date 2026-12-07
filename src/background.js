@@ -2,6 +2,8 @@ import { generateMessage } from './generate.js';
 
 const MENU_ID = 'praise-insert';
 const TIMEOUT_MS = 10000;
+// Providers to try, in order: 'pollinations' and/or 'horde'.
+const PROVIDERS = ['horde'];
 let inFlight = false;
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -31,6 +33,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       fetch: globalThis.fetch.bind(globalThis),
       random: Math.random,
       timeoutMs: TIMEOUT_MS,
+      providers: PROVIDERS,
     });
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: tab.id, frameIds: [info.frameId ?? 0] },

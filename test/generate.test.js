@@ -114,3 +114,153 @@ test('strips curly quotes wrapped around the reply', async () => {
   });
   assert.equal(msg, 'Nice work!');
 });
+
+// Providers
+
+const POLLINATIONS = 'text.pollinations.ai';
+const HORDE = 'oai.aihorde.net';
+
+// Routes each request to a handler by host and records the hosts called, in order.
+const router = (handlers) => {
+  const calls = [];
+  const fetch = async (url, init) => {
+    const host = new URL(url).host;
+    calls.push(host);
+    return handlers[host](url, init);
+  };
+  return { fetch, calls };
+};
+
+const hordeReply = (content, status = 200) =>
+  reply(JSON.stringify({ choices: [{ message: { content } }] }), status);
+
+const options = (extra) => ({ random: () => 0, timeoutMs: 100, ...extra });
+
+test('defaults to Pollinations only', async () => {
+  const { fetch, calls } = router({
+    [POLLINATIONS]: reply('Nice work', 503),
+    [HORDE]: hordeReply('From Horde'),
+  });
+  const msg = await generateMessage(options({ fetch }));
+  assert.deepEqual(calls, [POLLINATIONS]);
+  assert.ok(FALLBACK_MESSAGES.includes(msg));
+});
+
+test('uses Horde alone when it is the only provider', async () => {
+  let seen;
+  const fetch = async (url, init) => {
+    seen = { url, init };
+    return hordeReply('Approved, this code is spotless.')();
+  };
+  const msg = await generateMessage(options({ fetch, providers: ['horde'] }));
+  assert.equal(msg, 'Approved, this code is spotless.');
+  assert.equal(new URL(seen.url).host, HORDE);
+  assert.equal(seen.init.method, 'POST');
+  assert.equal(seen.init.headers.Authorization, 'Bearer 0000000000');
+  const body = JSON.parse(seen.init.body);
+  assert.ok(Array.isArray(body.models) && body.models.length > 0);
+  assert.equal(body.messages[0].role, 'user');
+});
+
+test('does not call Horde when Pollinations succeeds', async () => {
+  const { fetch, calls } = router({
+    [POLLINATIONS]: reply('From Pollinations'),
+    [HORDE]: hordeReply('From Horde'),
+  });
+  const msg = await generateMessage(options({ fetch, providers: ['pollinations', 'horde'] }));
+  assert.equal(msg, 'From Pollinations');
+  assert.deepEqual(calls, [POLLINATIONS]);
+});
+
+test('falls through to Horde when Pollinations is rate limited', async () => {
+  const { fetch, calls } = router({
+    [POLLINATIONS]: reply('Free limit reached', 402),
+    [HORDE]: hordeReply('From Horde'),
+  });
+  const msg = await generateMessage(options({ fetch, providers: ['pollinations', 'horde'] }));
+  assert.equal(msg, 'From Horde');
+  assert.deepEqual(calls, [POLLINATIONS, HORDE]);
+});
+
+test('falls through to Horde when Pollinations returns an unusable reply', async () => {
+  const { fetch } = router({
+    [POLLINATIONS]: reply('a'.repeat(121)),
+    [HORDE]: hordeReply('From Horde'),
+  });
+  const msg = await generateMessage(options({ fetch, providers: ['pollinations', 'horde'] }));
+  assert.equal(msg, 'From Horde');
+});
+
+test('falls through to Horde when Pollinations rejects', async () => {
+  const { fetch } = router({
+    [POLLINATIONS]: async () => { throw new Error('offline'); },
+    [HORDE]: hordeReply('From Horde'),
+  });
+  const msg = await generateMessage(options({ fetch, providers: ['pollinations', 'horde'] }));
+  assert.equal(msg, 'From Horde');
+});
+
+test('tries providers in the order given', async () => {
+  const { fetch, calls } = router({
+    [POLLINATIONS]: reply('From Pollinations'),
+    [HORDE]: hordeReply('From Horde'),
+  });
+  const msg = await generateMessage(options({ fetch, providers: ['horde', 'pollinations'] }));
+  assert.equal(msg, 'From Horde');
+  assert.deepEqual(calls, [HORDE]);
+});
+
+test('falls back when every provider fails', async () => {
+  const { fetch, calls } = router({
+    [POLLINATIONS]: reply('Free limit reached', 402),
+    [HORDE]: hordeReply('', 503),
+  });
+  const msg = await generateMessage(options({ fetch, providers: ['pollinations', 'horde'] }));
+  assert.deepEqual(calls, [POLLINATIONS, HORDE]);
+  assert.ok(FALLBACK_MESSAGES.includes(msg));
+});
+
+test('treats a Horde reply with no text as a failure', async () => {
+  const { fetch } = router({ [HORDE]: hordeReply('') });
+  const msg = await generateMessage(options({ fetch, providers: ['horde'] }));
+  assert.ok(FALLBACK_MESSAGES.includes(msg));
+});
+
+test('treats a Horde reply that is not JSON as a failure', async () => {
+  const { fetch } = router({ [HORDE]: reply('<html>bad gateway</html>') });
+  const msg = await generateMessage(options({ fetch, providers: ['horde'] }));
+  assert.ok(FALLBACK_MESSAGES.includes(msg));
+});
+
+test('cleans Horde replies the same way as Pollinations replies', async () => {
+  const { fetch } = router({ [HORDE]: hordeReply('\n\n"Nice work \u2014 clean"') });
+  const msg = await generateMessage(options({ fetch, providers: ['horde'] }));
+  assert.equal(msg, 'Nice work - clean');
+});
+
+test('an empty provider list always returns a Fallback without calling fetch', async () => {
+  const { fetch, calls } = router({});
+  const msg = await generateMessage(options({ fetch, providers: [] }));
+  assert.deepEqual(calls, []);
+  assert.ok(FALLBACK_MESSAGES.includes(msg));
+});
+
+test('throws on an unknown provider name', async () => {
+  await assert.rejects(
+    generateMessage(options({ fetch: reply('Nice'), providers: ['pollinations', 'nope'] })),
+    /Unknown provider: nope/,
+  );
+});
+
+test('all providers share one timeout', async () => {
+  const hang = (url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+  const calls = [];
+  const fetch = (url, init) => { calls.push(new URL(url).host); return hang(url, init); };
+  const started = Date.now();
+  const msg = await generateMessage(options({ fetch, timeoutMs: 30, providers: ['pollinations', 'horde'] }));
+  assert.deepEqual(calls, [POLLINATIONS]);
+  assert.ok(FALLBACK_MESSAGES.includes(msg));
+  assert.ok(Date.now() - started < 1000);
+});
