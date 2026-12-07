@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/ihandley/praise/compare/v0.1.2...v0.2.0) (2026-12-07)
+
+
+### Features
+
+* configurable text providers (AI Horde, Pollinations) and no canned fallback ([#13](https://github.com/ihandley/praise/issues/13)) ([d2a9178](https://github.com/ihandley/praise/commit/d2a9178f0d6ec48235abbb799f863c4424e16de7))
+
 ## [0.1.2](https://github.com/ihandley/praise/compare/v0.1.1...v0.1.2) (2026-12-03)
 
 
